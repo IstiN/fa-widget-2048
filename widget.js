@@ -1,7 +1,8 @@
 // 2048 — swipe-first mobile game with animation, localization, and Fa theme support.
 (function () {
   var tiles = [], score = 0, best = 0, gameOver = false, won = false;
-  var nextId = 1, panStart = null;
+  var nextId = 1, panStart = null, hydrated = false;
+  var STORAGE_KEY = 'progress';
   var size = 320, gap = 6, cell = (size - gap * 5) / 4;
   var tileColors = {2:'#E2E8F0',4:'#CBD5E1',8:'#FBBF24',16:'#FB923C',32:'#F97316',64:'#EF4444',128:'#EAB308',256:'#A3E635',512:'#22C55E',1024:'#06B6D4',2048:'#8B5CF6'};
   var T = {
@@ -22,7 +23,47 @@
     tiles.push(tile);
     setTimeout(function () { tile.fresh = false; render(); }, 20);
   }
-  function reset() { tiles = []; score = 0; gameOver = false; won = false; nextId = 1; spawn(); spawn(); render(); }
+  function snapshot() {
+    return {
+      v: 1,
+      tiles: tiles.map(function (tile) { return {id:tile.id, r:tile.r, c:tile.c, value:tile.value}; }),
+      score: score,
+      best: best,
+      gameOver: gameOver,
+      won: won,
+      nextId: nextId
+    };
+  }
+  function persist() {
+    try { jsr.storage.set(STORAGE_KEY, snapshot()); } catch (e) {}
+  }
+  function applySaved(saved) {
+    if (hydrated) return;
+    hydrated = true;
+    if (!saved || saved.v !== 1 || !Array.isArray(saved.tiles) || !saved.tiles.length) {
+      reset();
+      return;
+    }
+    tiles = saved.tiles.map(function (tile) {
+      return {id:Number(tile.id) || 0, r:Number(tile.r) || 0, c:Number(tile.c) || 0, value:Number(tile.value) || 2};
+    });
+    nextId = Number(saved.nextId) || (tiles.reduce(function (max, tile) { return Math.max(max, tile.id); }, 0) + 1);
+    score = Number(saved.score) || 0;
+    best = Math.max(Number(saved.best) || 0, score);
+    won = !!saved.won;
+    gameOver = !!saved.gameOver || !canMove();
+    render();
+  }
+  function hydrate() {
+    var loaded;
+    try { loaded = jsr.storage.get(STORAGE_KEY); } catch (e) { reset(); return; }
+    if (loaded && typeof loaded.then === 'function') {
+      loaded.then(applySaved, function () { applySaved(null); });
+    } else {
+      applySaved(loaded);
+    }
+  }
+  function reset() { tiles = []; score = 0; gameOver = false; won = false; nextId = 1; hydrated = true; spawn(); spawn(); render(); persist(); }
   function canMove() {
     var r, c, tile;
     if (emptyCells().length) return true;
@@ -62,7 +103,7 @@
     for (i = 0; i < tiles.length; i++) delete tiles[i].merged;
     score += gained; if (score > best) best = score;
     render();
-    setTimeout(function () { spawn(); if (tiles.some(function (tile) { return tile.value >= 2048; })) won = true; gameOver = !canMove(); render(); }, 145);
+    setTimeout(function () { spawn(); if (tiles.some(function (tile) { return tile.value >= 2048; })) won = true; gameOver = !canMove(); render(); persist(); }, 145);
   }
   function tileNode(tile) {
     var color = tileColors[tile.value] || theme().accent2;
@@ -111,6 +152,6 @@
   });
   jsr._onThemeChange = function () { render(); };
   jsr.setTitle(tr('title'));
-  reset();
+  hydrate();
 })();
 ;
